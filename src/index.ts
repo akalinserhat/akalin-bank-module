@@ -22,6 +22,9 @@ export type { BankalarPageProps, BankaCardProps } from './pages/BankalarPage';
 export { default as BankaSubeleriPage, BankaSubeleriPage as BankaSubeleri } from './pages/BankaSubeleriPage';
 export type { BankaSubeleriPageProps } from './pages/BankaSubeleriPage';
 
+// POS Cihazları & Banka POS Oranları
+export * from './subModules/PosCihazlari';
+
 // Modül Tanımı ve Fabrikası
 export { createBankModule, BankalarVeSubelerModulu } from './createBankModule';
 export { default } from './createBankModule';

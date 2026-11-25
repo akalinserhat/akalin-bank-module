@@ -32,10 +32,37 @@ export const bankCards: IModuleEntityDefinition[] = [
     useStandardCrud: true,
     showInMenu: true,
     isRegistered: true
+  },
+  {
+    id: 'pos-cihazlari',
+    category: 'kart',
+    titleKey: 'POS Cihazları',
+    title: 'POS Cihazları',
+    description: 'Fiziksel ve sanal POS cihazları ile banka POS anlaşmaları',
+    route: '/ayarlar/sistem-ayarlari/PosCihazlari',
+    listRoute: '/ayarlar/sistem-ayarlari/PosCihazlari',
+    formRoute: '/ayarlar/sistem-ayarlari/PosCihazlari/duzenle/:id',
+    useStandardCrud: true,
+    showInMenu: false,
+    isRegistered: true
   }
 ];
 
-export const bankDocuments: IModuleEntityDefinition[] = [];
+export const bankDocuments: IModuleEntityDefinition[] = [
+  {
+    id: 'pos-komisyon-belgeleri',
+    category: 'belge',
+    titleKey: 'POS Komisyon Belgeleri',
+    title: 'POS Komisyon Belgeleri',
+    description: 'Banka POS oranları ve taksit/komisyon tanımları',
+    route: '/ayarlar/sistem-ayarlari/PosCihazlari/:posCihazId/komisyon-belgeleri/duzenle/:id',
+    listRoute: '/ayarlar/sistem-ayarlari/PosCihazlari/duzenle/:posCihazId',
+    formRoute: '/ayarlar/sistem-ayarlari/PosCihazlari/:posCihazId/komisyon-belgeleri/duzenle/:id',
+    useStandardCrud: true,
+    showInMenu: false,
+    isRegistered: true
+  }
+];
 
 export const bankOperations: IModuleEntityDefinition[] = [
   {

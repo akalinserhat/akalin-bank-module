@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { Landmark, Building2, DownloadCloud, ToggleLeft } from 'lucide-react';
+import { Landmark, Building2, DownloadCloud, ToggleLeft, CreditCard } from 'lucide-react';
 import type { IModuleDefinition } from '@akalin/module_core';
 import { CreateBankModuleOptions } from './types';
 import {
@@ -15,6 +15,7 @@ import {
 
 import BankalarPageComponent, { BankaCard } from './pages/BankalarPage';
 import BankaSubeleriPageComponent from './pages/BankaSubeleriPage';
+import { PosCihazlari, PosCihazFormPage, PosKomisyonBelgesiFormPage } from './subModules/PosCihazlari';
 import { bankCards, bankDocuments, bankOperations, bankReports } from './definitions/entities';
 
 export function createBankModule(options?: CreateBankModuleOptions): IModuleDefinition {
@@ -89,6 +90,26 @@ export function createBankModule(options?: CreateBankModuleOptions): IModuleDefi
         element: React.createElement(ConnectedBankaSubeleriPage),
         title: 'Banka Şubeleri',
       },
+      {
+        path: '/ayarlar/sistem-ayarlari/PosCihazlari/yeni',
+        element: React.createElement(PosCihazFormPage),
+        title: 'Yeni POS Cihazı',
+      },
+      {
+        path: '/ayarlar/sistem-ayarlari/PosCihazlari/duzenle/:id',
+        element: React.createElement(PosCihazFormPage),
+        title: 'POS Cihazı Düzenle',
+      },
+      {
+        path: '/ayarlar/sistem-ayarlari/PosCihazlari/:posCihazId/komisyon-belgeleri/yeni',
+        element: React.createElement(PosKomisyonBelgesiFormPage),
+        title: 'Yeni POS Komisyon Belgesi',
+      },
+      {
+        path: '/ayarlar/sistem-ayarlari/PosCihazlari/:posCihazId/komisyon-belgeleri/duzenle/:id',
+        element: React.createElement(PosKomisyonBelgesiFormPage),
+        title: 'POS Komisyon Belgesi Düzenle',
+      },
     ],
     menuItems: [],
     settingsModules: [
@@ -101,6 +122,15 @@ export function createBankModule(options?: CreateBankModuleOptions): IModuleDefi
         hasOwnLayout: true,
         component: ConnectedBankalarPage,
       },
+      {
+        id: 'PosCihazlari',
+        name: 'POS Cihazları',
+        desc: 'Fiziksel ve sanal POS cihazları ile banka pos anlaşmaları',
+        icon: React.createElement(CreditCard, { size: 28 }),
+        order: 49,
+        hasOwnLayout: true,
+        component: PosCihazlari,
+      },
     ],
     strictEntityRegistration: true,
     whitelistedRoutes: [
@@ -109,7 +139,12 @@ export function createBankModule(options?: CreateBankModuleOptions): IModuleDefi
       '/ayarlar/bankalar',
       '/ayarlar/bankalar/:id/subeler',
       '/ayarlar/BankalarVeSubeler',
-      '/ayarlar/BankalarVeSubeler/:id/subeler'
+      '/ayarlar/BankalarVeSubeler/:id/subeler',
+      '/ayarlar/sistem-ayarlari/PosCihazlari',
+      '/ayarlar/sistem-ayarlari/PosCihazlari/yeni',
+      '/ayarlar/sistem-ayarlari/PosCihazlari/duzenle/:id',
+      '/ayarlar/sistem-ayarlari/PosCihazlari/:posCihazId/komisyon-belgeleri/yeni',
+      '/ayarlar/sistem-ayarlari/PosCihazlari/:posCihazId/komisyon-belgeleri/duzenle/:id'
     ],
     cards: bankCards,
     documents: bankDocuments,
@@ -139,6 +174,9 @@ export function createBankModule(options?: CreateBankModuleOptions): IModuleDefi
       BankalarPage: BankalarPageComponent,
       BankaSubeleriPage: BankaSubeleriPageComponent,
       BankaCard,
+      PosCihazlari,
+      PosCihazFormPage,
+      PosKomisyonBelgesiFormPage,
     },
     promotion: {
       title: 'Banka ve Şube Yönetimi Modülü',
