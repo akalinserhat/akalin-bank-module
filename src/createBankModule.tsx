@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { Landmark, Building2, DownloadCloud, ToggleLeft, CreditCard } from 'lucide-react';
+import { Landmark } from 'lucide-react';
 import type { IModuleDefinition } from '@akalin/module_core';
 import { CreateBankModuleOptions } from './types';
 import {
@@ -121,15 +121,6 @@ export function createBankModule(options?: CreateBankModuleOptions): IModuleDefi
         order: 48,
         hasOwnLayout: true,
         component: ConnectedBankalarPage,
-      },
-      {
-        id: 'PosCihazlari',
-        name: 'POS Cihazları',
-        desc: 'Fiziksel ve sanal POS cihazları ile banka pos anlaşmaları',
-        icon: React.createElement(CreditCard, { size: 28 }),
-        order: 49,
-        hasOwnLayout: true,
-        component: PosCihazlari,
       },
     ],
     strictEntityRegistration: true,
