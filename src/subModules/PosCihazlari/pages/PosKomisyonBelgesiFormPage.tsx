@@ -8,7 +8,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
-import { Percent, Calendar, AlignLeft, Plus, Power } from 'lucide-react';
+import { Percent, Calendar, AlignLeft, Plus, Power, Trash2, CreditCard, Briefcase } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import axios from 'axios';
 import { toast } from 'react-hot-toast';
@@ -19,11 +19,13 @@ import {
   DocumentResultPanel, 
   DocumentResultPanelsGroup,
   BasitInput, 
+  TamsayiInput,
   YuzdelikInput, 
   AlertDialog,
   DateRangeInput,
   BaseSwitch,
-  ActionMenuItem
+  TabLayout,
+  SpreadsheetGrid
 } from '@akalin/ui';
 
 export interface PosKomisyonSatir {
@@ -31,8 +33,10 @@ export interface PosKomisyonSatir {
   taksitSayisi: number;
   aciklama: string;
   bankaKesintiOrani: number;
-  musteriVadeFarkiOrani: number;
+  digerBankaKesintiOrani?: number | null;
+  debitKartKesintiOrani?: number | null;
   vadeGunu: number;
+  ticariKartMi?: boolean;
 }
 
 export interface PosKomisyonFormData {
@@ -42,6 +46,7 @@ export interface PosKomisyonFormData {
   bitisTarihi?: string | null;
   aktifMi: boolean;
   geriDonusTuru: number;
+  ticariKartAyniOranMi: boolean;
   aciklama?: string;
   satirlar: PosKomisyonSatir[];
 }
@@ -60,6 +65,7 @@ const PosKomisyonBelgesiFormPage: React.FC = () => {
   const [geriDonusTuru, setGeriDonusTuru] = useState<number>(
     Number(searchParams.get('geriDonusTuru') || '1')
   );
+  const [varsayilanBlokeGunu, setVarsayilanBlokeGunu] = useState<number>(30);
 
   const [formData, setFormData] = useState<PosKomisyonFormData>({
     posCihazId: Number(posCihazId),
@@ -67,9 +73,10 @@ const PosKomisyonBelgesiFormPage: React.FC = () => {
     bitisTarihi: '',
     aktifMi: true,
     geriDonusTuru: Number(searchParams.get('geriDonusTuru') || '1'),
+    ticariKartAyniOranMi: true,
     aciklama: '',
     satirlar: [
-      { taksitSayisi: 1, aciklama: 'Tek Çekim', bankaKesintiOrani: 0, musteriVadeFarkiOrani: 0, vadeGunu: 1 }
+      { taksitSayisi: 1, aciklama: 'Tek Çekim', bankaKesintiOrani: 0, vadeGunu: 1, ticariKartMi: false }
     ]
   });
 
@@ -78,6 +85,7 @@ const PosKomisyonBelgesiFormPage: React.FC = () => {
   const [isDirty, setIsDirty] = useState<boolean>(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [activeHeaderTab, setActiveHeaderTab] = useState<string>('genel');
+  const [activeRateTab, setActiveRateTab] = useState<'bireysel' | 'ticari'>('bireysel');
   const [alertDialog, setAlertDialog] = useState<{
     isOpen: boolean;
     type?: 'confirm' | 'info' | 'error' | 'warning';
@@ -90,17 +98,19 @@ const PosKomisyonBelgesiFormPage: React.FC = () => {
     message: ''
   });
 
-  // POS Cihazı bilgilerini yükle (cihaz adı ve geri dönüş türü)
+  // POS Cihazı bilgilerini yükle (cihaz adı ve yürürlükteki kural geri dönüş/bloke günü)
   useEffect(() => {
     if (posCihazId) {
       axios.get(`/api/PosCihazlari/${posCihazId}`)
         .then(res => {
           if (res.data) {
             setPosCihazAdi(res.data.ad || '');
-            if (res.data.geriDonusTuru) {
-              setGeriDonusTuru(Number(res.data.geriDonusTuru));
-              setFormData(prev => ({ ...prev, geriDonusTuru: Number(res.data.geriDonusTuru) }));
-            }
+            const aktifKural = res.data.aktifCalismaKurali;
+            const resolvedGeriDonus = Number(aktifKural?.geriDonusTuru || res.data.geriDonusTuru || 1);
+            const resolvedBloke = Number(aktifKural?.blokeGunSayisi || 30);
+            setGeriDonusTuru(resolvedGeriDonus);
+            setVarsayilanBlokeGunu(resolvedBloke);
+            setFormData(prev => ({ ...prev, geriDonusTuru: resolvedGeriDonus }));
           }
         })
         .catch(err => {
@@ -118,11 +128,12 @@ const PosKomisyonBelgesiFormPage: React.FC = () => {
           const data = res.data;
           setFormData({
             ...data,
+            ticariKartAyniOranMi: data.ticariKartAyniOranMi ?? true,
             baslangicTarihi: data.baslangicTarihi ? data.baslangicTarihi.split('T')[0] : '',
             bitisTarihi: data.bitisTarihi ? data.bitisTarihi.split('T')[0] : '',
             satirlar: Array.isArray(data.satirlar) && data.satirlar.length > 0 
-              ? data.satirlar 
-              : [{ taksitSayisi: 1, aciklama: 'Tek Çekim', bankaKesintiOrani: 0, musteriVadeFarkiOrani: 0, vadeGunu: 1 }]
+              ? data.satirlar.map((s: any) => ({ ...s, ticariKartMi: Boolean(s.ticariKartMi) }))
+              : [{ taksitSayisi: 1, aciklama: 'Tek Çekim', bankaKesintiOrani: 0, vadeGunu: 1, ticariKartMi: false }]
           });
           if (data.geriDonusTuru) {
             setGeriDonusTuru(Number(data.geriDonusTuru));
@@ -195,58 +206,129 @@ const PosKomisyonBelgesiFormPage: React.FC = () => {
     }
   };
 
-  const handleRowFieldChange = (idx: number, field: keyof PosKomisyonSatir, value: any) => {
-    setFormData(prev => {
-      const newRows = [...prev.satirlar];
-      const currentRow = { ...newRows[idx], [field]: value };
+  const updateGroupRows = useCallback(
+    (isTicari: boolean, updater: (group: PosKomisyonSatir[]) => PosKomisyonSatir[]) => {
+      setFormData(prev => {
+        const currentGroup = prev.satirlar.filter(s => Boolean(s.ticariKartMi) === isTicari);
+        const otherGroup = prev.satirlar.filter(s => Boolean(s.ticariKartMi) !== isTicari);
+        const updatedGroup = updater(currentGroup).map(s => ({ ...s, ticariKartMi: isTicari }));
+        return {
+          ...prev,
+          satirlar: isTicari ? [...otherGroup, ...updatedGroup] : [...updatedGroup, ...otherGroup]
+        };
+      });
+      setIsDirty(true);
+    },
+    []
+  );
 
-      // Taksit sayısı değiştiğinde otomatik açıklama güncelle (kullanıcı özel girmemişse)
-      if (field === 'taksitSayisi') {
-        const n = Number(value);
-        const autoAciklama = (taksit: number) =>
-          taksit === 1 ? t('tek_cekim', 'Tek Çekim') : `${taksit} ${t('taksit', 'Taksit')}`;
-        const prevAciklama = newRows[idx].aciklama || '';
-        const prevN = newRows[idx].taksitSayisi;
-        const wasAuto = prevAciklama === '' || prevAciklama === autoAciklama(prevN);
-        if (wasAuto && n > 0) {
-          currentRow.aciklama = autoAciklama(n);
-        }
+  const handleToggleTicariKartAyniOran = useCallback(
+    (checked: boolean) => {
+      setFormData(prev => {
+        const hasTicariRows = prev.satirlar.some(s => Boolean(s.ticariKartMi));
+        const nextSatirlar =
+          !checked && !hasTicariRows
+            ? [
+                ...prev.satirlar,
+                {
+                  taksitSayisi: 1,
+                  aciklama: t('tek_cekim', 'Tek Çekim'),
+                  bankaKesintiOrani: 0,
+                  vadeGunu: geriDonusTuru === 2 ? varsayilanBlokeGunu : 1,
+                  ticariKartMi: true
+                }
+              ]
+            : prev.satirlar;
+        return {
+          ...prev,
+          ticariKartAyniOranMi: checked,
+          satirlar: nextSatirlar
+        };
+      });
+      if (checked) {
+        setActiveRateTab('bireysel');
       }
+      setIsDirty(true);
+    },
+    [geriDonusTuru, varsayilanBlokeGunu, t]
+  );
 
-      newRows[idx] = currentRow;
-      return { ...prev, satirlar: newRows };
-    });
-    setIsDirty(true);
-  };
+  const handleRowFieldChange = useCallback(
+    (isTicari: boolean, idx: number, field: keyof PosKomisyonSatir, value: any) => {
+      updateGroupRows(isTicari, group => {
+        const newRows = [...group];
+        const prevRow = newRows[idx];
+        if (!prevRow) return newRows;
+        const currentRow = { ...prevRow, [field]: value };
 
-  const handleAddRow = () => {
-    setFormData(prev => {
-      const nextTaksit = prev.satirlar.length + 1;
-      const newRow: PosKomisyonSatir = {
-        taksitSayisi: nextTaksit,
-        aciklama: nextTaksit === 1 ? t('tek_cekim', 'Tek Çekim') : `${nextTaksit} ${t('taksit', 'Taksit')}`,
-        bankaKesintiOrani: 0,
-        musteriVadeFarkiOrani: 0,
-        vadeGunu: geriDonusTuru === 2 ? 30 : 1
-      };
-      return { ...prev, satirlar: [...prev.satirlar, newRow] };
-    });
-    setIsDirty(true);
-  };
+        // Tek çekim oranı değiştiğinde, kullanıcı özel değer girmemişse Diğer Banka ve Debit oranlarını da otomatik eşitle
+        if (field === 'bankaKesintiOrani' && Number(currentRow.taksitSayisi) === 1) {
+          const prevRate = Number(prevRow.bankaKesintiOrani ?? 0);
+          const nextRate = Number(value ?? 0);
+          if (
+            prevRow.digerBankaKesintiOrani === undefined ||
+            prevRow.digerBankaKesintiOrani === null ||
+            Number(prevRow.digerBankaKesintiOrani) === prevRate
+          ) {
+            currentRow.digerBankaKesintiOrani = nextRate;
+          }
+          if (
+            prevRow.debitKartKesintiOrani === undefined ||
+            prevRow.debitKartKesintiOrani === null ||
+            Number(prevRow.debitKartKesintiOrani) === prevRate
+          ) {
+            currentRow.debitKartKesintiOrani = nextRate;
+          }
+        }
 
-  const handleRemoveRow = (idx: number) => {
-    setFormData(prev => {
-      const newRows = [...prev.satirlar];
-      newRows.splice(idx, 1);
-      return { ...prev, satirlar: newRows };
-    });
-    setIsDirty(true);
-  };
+        // Taksit sayısı değiştiğinde otomatik açıklama güncelle (kullanıcı özel girmemişse)
+        if (field === 'taksitSayisi') {
+          const n = Number(value);
+          const autoAciklama = (taksit: number) =>
+            taksit === 1 ? t('tek_cekim', 'Tek Çekim') : `${taksit} ${t('taksit', 'Taksit')}`;
+          const prevAciklama = prevRow.aciklama || '';
+          const prevN = prevRow.taksitSayisi;
+          const wasAuto = prevAciklama === '' || prevAciklama === autoAciklama(prevN);
+          if (wasAuto && n > 0) {
+            currentRow.aciklama = autoAciklama(n);
+          }
+        }
 
-  const handleGridChange = (newData: any[]) => {
-    setFormData(prev => ({ ...prev, satirlar: newData }));
-    setIsDirty(true);
-  };
+        newRows[idx] = currentRow;
+        return newRows;
+      });
+    },
+    [updateGroupRows, t]
+  );
+
+  const handleAddRow = useCallback(
+    (isTicari: boolean = activeRateTab === 'ticari') => {
+      updateGroupRows(isTicari, group => {
+        const maxTaksit = group.reduce((max, r) => Math.max(max, Number(r.taksitSayisi) || 0), 0);
+        const nextTaksit = maxTaksit + 1;
+        const newRow: PosKomisyonSatir = {
+          taksitSayisi: nextTaksit,
+          aciklama: nextTaksit === 1 ? t('tek_cekim', 'Tek Çekim') : `${nextTaksit} ${t('taksit', 'Taksit')}`,
+          bankaKesintiOrani: 0,
+          vadeGunu: geriDonusTuru === 2 ? varsayilanBlokeGunu : 1,
+          ticariKartMi: isTicari
+        };
+        return [...group, newRow];
+      });
+    },
+    [activeRateTab, updateGroupRows, geriDonusTuru, varsayilanBlokeGunu, t]
+  );
+
+  const handleRemoveRow = useCallback(
+    (isTicari: boolean, idx: number) => {
+      updateGroupRows(isTicari, group => {
+        const newRows = [...group];
+        newRows.splice(idx, 1);
+        return newRows;
+      });
+    },
+    [updateGroupRows]
+  );
 
   // Validasyon
   const validateForm = () => {
@@ -275,7 +357,9 @@ const PosKomisyonBelgesiFormPage: React.FC = () => {
         ...formData,
         baslangicTarihi: new Date(formData.baslangicTarihi).toISOString(),
         bitisTarihi: formData.bitisTarihi ? new Date(formData.bitisTarihi).toISOString() : null,
-        satirlar: formData.satirlar.filter(s => Number(s.taksitSayisi) > 0)
+        satirlar: formData.satirlar.filter(
+          s => Number(s.taksitSayisi) > 0 && (!formData.ticariKartAyniOranMi || !s.ticariKartMi)
+        )
       };
 
       if (isEditing) {
@@ -310,84 +394,210 @@ const PosKomisyonBelgesiFormPage: React.FC = () => {
     }
   };
 
-  // Izgara Sütunları
-  const gridColumns = useMemo(() => [
-    {
-      id: 'taksitSayisi',
-      header: t('taksit', 'Taksit'),
-      width: '90px',
-      render: (row: any, idx: number) => (
-        <input
-          type="number"
-          className="grid-input text-center font-medium"
-          value={row.taksitSayisi || ''}
-          onChange={e => handleRowFieldChange(idx, 'taksitSayisi', Number(e.target.value))}
-          min={1}
-        />
-      )
-    },
-    {
-      id: 'aciklama',
-      header: t('aciklama', 'Açıklama'),
-      width: '220px',
-      render: (row: any, idx: number) => {
-        const autoLabel = row.taksitSayisi === 1
-          ? t('tek_cekim', 'Tek Çekim')
-          : row.taksitSayisi > 1
-            ? `${row.taksitSayisi} ${t('taksit', 'Taksit')}`
-            : '';
-        const isAuto = !row.aciklama || row.aciklama === autoLabel;
-        return (
+  // Izgara Sütunları (Bireysel / Ticari için ortak üreteç)
+  const buildGridColumns = useCallback(
+    (isTicari: boolean) => [
+      {
+        id: 'taksitSayisi',
+        header: t('taksit', 'Taksit'),
+        width: '90px',
+        render: (row: any, idx: number) => (
           <input
-            type="text"
-            className="grid-input"
-            value={isAuto ? autoLabel : row.aciklama}
-            placeholder={autoLabel}
-            onChange={e => handleRowFieldChange(idx, 'aciklama', e.target.value)}
+            type="number"
+            className="grid-input text-center font-medium"
+            value={row.taksitSayisi || ''}
+            onChange={e => handleRowFieldChange(isTicari, idx, 'taksitSayisi', Number(e.target.value))}
+            min={1}
           />
-        );
+        )
+      },
+      {
+        id: 'aciklama',
+        header: t('aciklama', 'Açıklama'),
+        width: '220px',
+        render: (row: any, idx: number) => {
+          const autoLabel = row.taksitSayisi === 1
+            ? t('tek_cekim', 'Tek Çekim')
+            : row.taksitSayisi > 1
+              ? `${row.taksitSayisi} ${t('taksit', 'Taksit')}`
+              : '';
+          const isAuto = !row.aciklama || row.aciklama === autoLabel;
+          return (
+            <input
+              type="text"
+              className="grid-input"
+              value={isAuto ? autoLabel : row.aciklama}
+              placeholder={autoLabel}
+              onChange={e => handleRowFieldChange(isTicari, idx, 'aciklama', e.target.value)}
+            />
+          );
+        }
+      },
+      {
+        id: 'bankaKesintiOrani',
+        header: t('banka_kesinti_orani_kdv_dahil', 'Kesinti Oranı (% KDV Dahil)'),
+        width: '190px',
+        render: (row: any, idx: number) => (
+          <YuzdelikInput
+            className="grid-input text-right font-semibold"
+            value={row.bankaKesintiOrani}
+            onChange={(e: any) => handleRowFieldChange(isTicari, idx, 'bankaKesintiOrani', Number(e.target.value))}
+            decimalPlaces={2}
+          />
+        )
+      },
+      ...(geriDonusTuru === 2 ? [{
+        id: 'vadeGunu',
+        header: t('vade_bloke_gunu', 'Bloke / Taksit Günü'),
+        width: '150px',
+        render: (row: any, idx: number) => (
+          <TamsayiInput
+            className="grid-input text-right"
+            value={row.vadeGunu ?? varsayilanBlokeGunu}
+            onChange={(e) => handleRowFieldChange(isTicari, idx, 'vadeGunu', Number(e.target.value))}
+          />
+        )
+      }] : [])
+    ],
+    [geriDonusTuru, varsayilanBlokeGunu, handleRowFieldChange, t]
+  );
+
+  const bireyselSatirlar = useMemo(
+    () => formData.satirlar.filter(s => !s.ticariKartMi),
+    [formData.satirlar]
+  );
+
+  const ticariSatirlar = useMemo(
+    () => formData.satirlar.filter(s => Boolean(s.ticariKartMi)),
+    [formData.satirlar]
+  );
+
+  const renderRateGrid = useCallback(
+    (isTicari: boolean) => {
+      const rows = isTicari ? ticariSatirlar : bireyselSatirlar;
+      return (
+        <SpreadsheetGrid
+          bordered={false}
+          columns={buildGridColumns(isTicari)}
+          data={rows}
+          onAddRow={() => handleAddRow(isTicari)}
+          onRemoveRow={(idx: number) => handleRemoveRow(isTicari, idx)}
+          isEmptyRow={(row: any) =>
+            !row?.taksitSayisi ||
+            (!row?.id &&
+              Number(row.taksitSayisi) > 1 &&
+              Number(row.bankaKesintiOrani || 0) === 0 &&
+              !row.digerBankaKesintiOrani &&
+              !row.debitKartKesintiOrani)
+          }
+          maxOneEmptyRow={true}
+          newRowFocusColId="bankaKesintiOrani"
+          rowActions={(row: PosKomisyonSatir, idx: number) => {
+            const actions: any[] = [];
+            if (Number(row.taksitSayisi) === 1) {
+              actions.push({
+                custom: (
+                  <div
+                    className="pos-tek-cekim-menu-panel"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="pos-tek-cekim-menu-header">
+                      <CreditCard size={14} className="text-primary" />
+                      <span>{t('pos_tek_cekim_kart_oranlari', 'Tek Çekim Kart Oranları')}</span>
+                    </div>
+
+                    <div className="pos-tek-cekim-menu-field">
+                      <label className="pos-tek-cekim-menu-label">
+                        {t('pos_diger_banka_karti', 'Diğer Banka Kartı')}
+                      </label>
+                      <div className="pos-tek-cekim-menu-input">
+                        <YuzdelikInput
+                          value={row.digerBankaKesintiOrani ?? row.bankaKesintiOrani ?? 0}
+                          placeholder={String(row.bankaKesintiOrani ?? 0)}
+                          onChange={(e: any) =>
+                            handleRowFieldChange(
+                              isTicari,
+                              idx,
+                              'digerBankaKesintiOrani',
+                              e.target.value === '' ? null : Number(e.target.value)
+                            )
+                          }
+                          decimalPlaces={2}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="pos-tek-cekim-menu-field">
+                      <label className="pos-tek-cekim-menu-label">
+                        {t('pos_debit_kart', 'Debit Kart')}
+                      </label>
+                      <div className="pos-tek-cekim-menu-input">
+                        <YuzdelikInput
+                          value={row.debitKartKesintiOrani ?? row.bankaKesintiOrani ?? 0}
+                          placeholder={String(row.bankaKesintiOrani ?? 0)}
+                          onChange={(e: any) =>
+                            handleRowFieldChange(
+                              isTicari,
+                              idx,
+                              'debitKartKesintiOrani',
+                              e.target.value === '' ? null : Number(e.target.value)
+                            )
+                          }
+                          decimalPlaces={2}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ),
+                dividerAbove: false
+              });
+            }
+            actions.push({
+              icon: <Trash2 size={16} />,
+              danger: true,
+              dividerAbove: Number(row.taksitSayisi) === 1,
+              label: t('satiri_sil', 'Satırı Sil'),
+              onClick: () => handleRemoveRow(isTicari, idx)
+            });
+            return actions;
+          }}
+        />
+      );
+    },
+    [
+      bireyselSatirlar,
+      ticariSatirlar,
+      buildGridColumns,
+      handleAddRow,
+      handleRemoveRow,
+      handleRowFieldChange,
+      t
+    ]
+  );
+
+  const rateTabs = useMemo(() => {
+    const list: any[] = [
+      {
+        id: 'bireysel',
+        label: formData.ticariKartAyniOranMi
+          ? t('pos_komisyon_oranlari', 'Komisyon Oranları')
+          : t('pos_bireysel_kartlar', 'Bireysel Kartlar'),
+        icon: <CreditCard size={16} />,
+        content: renderRateGrid(false)
       }
-    },
-    {
-      id: 'bankaKesintiOrani',
-      header: t('banka_kesinti_orani', 'Banka Kesinti (%)'),
-      width: '150px',
-      render: (row: any, idx: number) => (
-        <YuzdelikInput
-          className="grid-input text-right font-semibold"
-          value={row.bankaKesintiOrani}
-          onChange={(e: any) => handleRowFieldChange(idx, 'bankaKesintiOrani', Number(e.target.value))}
-          decimalPlaces={2}
-        />
-      )
-    },
-    {
-      id: 'musteriVadeFarkiOrani',
-      header: t('musteri_vade_farki', 'Müşteri Vade Farkı (%)'),
-      width: '160px',
-      render: (row: any, idx: number) => (
-        <YuzdelikInput
-          className="grid-input text-right"
-          value={row.musteriVadeFarkiOrani}
-          onChange={(e: any) => handleRowFieldChange(idx, 'musteriVadeFarkiOrani', Number(e.target.value))}
-          decimalPlaces={2}
-        />
-      )
-    },
-    ...(geriDonusTuru === 2 ? [{
-      id: 'vadeGunu',
-      header: t('vade_bloke_gunu', 'Vade/Bloke Günü'),
-      width: '130px',
-      render: (row: any, idx: number) => (
-        <input
-          type="number"
-          className="grid-input text-right"
-          value={row.vadeGunu ?? 30}
-          onChange={(e: any) => handleRowFieldChange(idx, 'vadeGunu', Number(e.target.value))}
-        />
-      )
-    }] : [])
-  ], [geriDonusTuru, t]);
+    ];
+
+    if (!formData.ticariKartAyniOranMi) {
+      list.push({
+        id: 'ticari',
+        label: t('pos_ticari_kartlar', 'Ticari Kartlar'),
+        icon: <Briefcase size={16} />,
+        content: renderRateGrid(true)
+      });
+    }
+
+    return list;
+  }, [formData.ticariKartAyniOranMi, renderRateGrid, t]);
 
   // Özet İstatistikler (Footer için)
   const gecerliSatirlar = useMemo(() => 
@@ -457,16 +667,35 @@ const PosKomisyonBelgesiFormPage: React.FC = () => {
             dividerAbove: false
           },
           {
+            custom: (
+              <BaseSwitch
+                id="actionMenuPosKomisyonTicariKartSwitch"
+                checked={formData.ticariKartAyniOranMi}
+                onChange={(e) => handleToggleTicariKartAyniOran(e.target.checked)}
+                label={
+                  <span className="flex items-center gap-8">
+                    <Briefcase size={15} className={!formData.ticariKartAyniOranMi ? "text-primary" : "text-secondary"} />
+                    <span className="font-medium">
+                      {t('pos_ticari_kart_ayni_oran', 'Oranlar ticari kartları da kapsar')}
+                    </span>
+                  </span>
+                }
+                className="action-menu-switch-item"
+              />
+            ),
+            dividerAbove: true
+          },
+          {
             label: t('yeni_taksit_satiri_ekle', 'Yeni Taksit Satırı Ekle'),
             icon: <Plus size={16} />,
             dividerAbove: true,
-            onClick: handleAddRow
+            onClick: () => handleAddRow(activeRateTab === 'ticari')
           }
         ]}
         headerContent={
           <div className="flex flex-col gap-16">
             {activeHeaderTab === 'genel' && (
-              <DocumentHeaderPanel columns={1}>
+              <DocumentHeaderPanel columns={2}>
                 <DocumentHeaderField 
                   name="baslangicTarihi" 
                   label={t('gecerlilik_tarihleri', 'Geçerlilik Tarihleri (Başlangıç - Bitiş)')} 
@@ -489,6 +718,14 @@ const PosKomisyonBelgesiFormPage: React.FC = () => {
                     autoFocus
                   />
                 </DocumentHeaderField>
+                {geriDonusTuru === 2 && (
+                  <div className="pos-komisyon-info-banner">
+                    {t(
+                      'pos_komisyon_blokeli_bilgi',
+                      'Blokeli çalışma aktif: Yapılan taksit sayısı kadar parça kendi taksit/bloke günlerinde hesaba geçer; belirlenen KDV dahil kesinti oranı uygulanır.'
+                    )}
+                  </div>
+                )}
               </DocumentHeaderPanel>
             )}
 
@@ -510,15 +747,15 @@ const PosKomisyonBelgesiFormPage: React.FC = () => {
             )}
           </div>
         }
-        gridProps={{
-          columns: gridColumns,
-          data: formData.satirlar,
-          onAddRow: handleAddRow,
-          onRemoveRow: (idx: number) => handleRemoveRow(idx),
-          onChange: handleGridChange,
-          isEmptyRow: (row: any) => !row.taksitSayisi,
-          maxOneEmptyRow: false
-        }}
+        customDetailContent={
+          <TabLayout
+            tabs={rateTabs}
+            activeId={activeRateTab}
+            onChange={(tabId) => setActiveRateTab(tabId === 'ticari' ? 'ticari' : 'bireysel')}
+            hideIfSingleTab={true}
+            className="flex-1 flex flex-col min-h-0"
+          />
+        }
         footerContent={
           <DocumentResultPanelsGroup align="end">
             <DocumentResultPanel
@@ -530,20 +767,17 @@ const PosKomisyonBelgesiFormPage: React.FC = () => {
                 {
                   id: 'toplamTaksit',
                   label: t('tanimli_taksit_sayisi', 'Tanımlı Taksit Sayısı'),
-                  value: `${gecerliSatirlar.length} ${t('secenek', 'Seçenek')}`,
-                  visibilityRule: 'always'
+                  value: `${gecerliSatirlar.length} ${t('secenek', 'Seçenek')}`
                 },
                 {
                   id: 'tekCekimOrani',
                   label: t('tek_cekim_komisyonu', 'Tek Çekim Kesintisi'),
-                  value: `% ${tekCekimOrani.toFixed(2)}`,
-                  visibilityRule: 'always'
+                  value: `% ${tekCekimOrani.toFixed(2)}`
                 },
                 {
                   id: 'ortalamaKesinti',
                   label: t('ortalama_kesinti_orani', 'Ortalama Kesinti'),
                   value: `% ${ortalamaKesinti.toFixed(2)}`,
-                  visibilityRule: 'always',
                   isPrimary: true
                 }
               ]}

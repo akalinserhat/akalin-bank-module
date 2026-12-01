@@ -3,6 +3,8 @@
  * Bankalar ve Banka Şubeleri Modülü Veri Transfer Nesneleri (DTO) ve Servis Arayüzleri
  */
 
+import type { IMenuItemDefinition } from '@akalin/module_core';
+
 export interface BankaDTO {
   id: number;
   kod: string | number;
@@ -45,6 +47,7 @@ export interface CreateBankModuleOptions {
   baseRoute?: string;
   settingsModuleId?: string;
   order?: number;
+  menuItems?: IMenuItemDefinition[];
   adapter?: IBankServiceAdapter;
   onNotify?: (type: 'success' | 'error' | 'info' | 'warning', message: string) => void;
 }

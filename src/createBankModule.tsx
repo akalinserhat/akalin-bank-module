@@ -15,7 +15,7 @@ import {
 
 import BankalarPageComponent, { BankaCard } from './pages/BankalarPage';
 import BankaSubeleriPageComponent from './pages/BankaSubeleriPage';
-import { PosCihazlari, PosCihazFormPage, PosKomisyonBelgesiFormPage } from './subModules/PosCihazlari';
+import { PosCihazlari, PosCihazFormPage, PosKomisyonBelgesiFormPage, PosCalismaKuraliFormPage } from './subModules/PosCihazlari';
 import { bankCards, bankDocuments, bankOperations, bankReports } from './definitions/entities';
 
 export function createBankModule(options?: CreateBankModuleOptions): IModuleDefinition {
@@ -93,12 +93,22 @@ export function createBankModule(options?: CreateBankModuleOptions): IModuleDefi
       {
         path: '/ayarlar/sistem-ayarlari/PosCihazlari/yeni',
         element: React.createElement(PosCihazFormPage),
-        title: 'Yeni POS Cihazı',
+        title: 'Yeni POS Tanımı',
+      },
+      {
+        path: '/ayarlar/sistem-ayarlari/PosCihazlari/yeni/cari-secim',
+        element: React.createElement(PosCihazFormPage),
+        title: 'Toptancı / Tedarikçi Seçimi',
       },
       {
         path: '/ayarlar/sistem-ayarlari/PosCihazlari/duzenle/:id',
         element: React.createElement(PosCihazFormPage),
-        title: 'POS Cihazı Düzenle',
+        title: 'POS Tanımı Düzenle',
+      },
+      {
+        path: '/ayarlar/sistem-ayarlari/PosCihazlari/duzenle/:id/cari-secim',
+        element: React.createElement(PosCihazFormPage),
+        title: 'Toptancı / Tedarikçi Seçimi',
       },
       {
         path: '/ayarlar/sistem-ayarlari/PosCihazlari/:posCihazId/komisyon-belgeleri/yeni',
@@ -110,8 +120,28 @@ export function createBankModule(options?: CreateBankModuleOptions): IModuleDefi
         element: React.createElement(PosKomisyonBelgesiFormPage),
         title: 'POS Komisyon Belgesi Düzenle',
       },
+      {
+        path: '/ayarlar/sistem-ayarlari/PosCihazlari/yeni/calisma-kurallari/yeni',
+        element: React.createElement(PosCalismaKuraliFormPage),
+        title: 'Yeni Geçerlilik Dönemi Ekle',
+      },
+      {
+        path: '/ayarlar/sistem-ayarlari/PosCihazlari/yeni/calisma-kurallari/duzenle/:ruleIndex',
+        element: React.createElement(PosCalismaKuraliFormPage),
+        title: 'Geçerlilik Dönemini Düzenle',
+      },
+      {
+        path: '/ayarlar/sistem-ayarlari/PosCihazlari/duzenle/:posCihazId/calisma-kurallari/yeni',
+        element: React.createElement(PosCalismaKuraliFormPage),
+        title: 'Yeni Geçerlilik Dönemi Ekle',
+      },
+      {
+        path: '/ayarlar/sistem-ayarlari/PosCihazlari/duzenle/:posCihazId/calisma-kurallari/duzenle/:ruleIndex',
+        element: React.createElement(PosCalismaKuraliFormPage),
+        title: 'Geçerlilik Dönemini Düzenle',
+      },
     ],
-    menuItems: [],
+    menuItems: options?.menuItems ?? [],
     settingsModules: [
       {
         id: settingsModuleId,
@@ -133,9 +163,15 @@ export function createBankModule(options?: CreateBankModuleOptions): IModuleDefi
       '/ayarlar/BankalarVeSubeler/:id/subeler',
       '/ayarlar/sistem-ayarlari/PosCihazlari',
       '/ayarlar/sistem-ayarlari/PosCihazlari/yeni',
+      '/ayarlar/sistem-ayarlari/PosCihazlari/yeni/cari-secim',
       '/ayarlar/sistem-ayarlari/PosCihazlari/duzenle/:id',
+      '/ayarlar/sistem-ayarlari/PosCihazlari/duzenle/:id/cari-secim',
       '/ayarlar/sistem-ayarlari/PosCihazlari/:posCihazId/komisyon-belgeleri/yeni',
-      '/ayarlar/sistem-ayarlari/PosCihazlari/:posCihazId/komisyon-belgeleri/duzenle/:id'
+      '/ayarlar/sistem-ayarlari/PosCihazlari/:posCihazId/komisyon-belgeleri/duzenle/:id',
+      '/ayarlar/sistem-ayarlari/PosCihazlari/yeni/calisma-kurallari/yeni',
+      '/ayarlar/sistem-ayarlari/PosCihazlari/yeni/calisma-kurallari/duzenle/:ruleIndex',
+      '/ayarlar/sistem-ayarlari/PosCihazlari/duzenle/:posCihazId/calisma-kurallari/yeni',
+      '/ayarlar/sistem-ayarlari/PosCihazlari/duzenle/:posCihazId/calisma-kurallari/duzenle/:ruleIndex'
     ],
     cards: bankCards,
     documents: bankDocuments,

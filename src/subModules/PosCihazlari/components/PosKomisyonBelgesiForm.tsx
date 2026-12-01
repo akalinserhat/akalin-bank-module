@@ -32,7 +32,7 @@ const PosKomisyonBelgesiForm: React.FC<PosKomisyonBelgesiFormProps> = ({
         aktifMi: true,
         geriDonusTuru: 1,
         satirlar: [
-            { taksitSayisi: 1, aciklama: 'Tek Çekim', bankaKesintiOrani: 0, musteriVadeFarkiOrani: 0, vadeGunu: 1 }
+            { taksitSayisi: 1, aciklama: 'Tek Çekim', bankaKesintiOrani: 0, vadeGunu: 1 }
         ]
     });
 
@@ -233,7 +233,6 @@ setFormData((prev: any) => ({ ...prev, [field]: value }));
         taksitSayisi: formData.satirlar.length + 1,
         aciklama: '',
         bankaKesintiOrani: 0,
-        musteriVadeFarkiOrani: 0,
         vadeGunu: geriDonusTuru === 2 ? 30 : 1
     });
 

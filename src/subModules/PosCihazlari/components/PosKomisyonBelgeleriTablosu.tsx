@@ -9,7 +9,7 @@
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import axios from 'axios';
-import { Edit2, Trash2, Layers, Archive, RotateCcw } from 'lucide-react';
+import { Edit2, Trash2, Layers, Archive, RotateCcw, Percent } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
 import { 
@@ -22,8 +22,9 @@ import {
 } from '@akalin/ui';
 
 export interface PosKomisyonBelgeleriTablosuProps {
-  posCihazId: number;
+  posCihazId?: number;
   geriDonusTuru?: number;
+  onAddOverride?: () => void;
 }
 
 type ViewMode = 'active' | 'archive' | 'trash';
@@ -36,7 +37,8 @@ interface PendingDeletion {
 
 const PosKomisyonBelgeleriTablosu: React.FC<PosKomisyonBelgeleriTablosuProps> = ({ 
   posCihazId, 
-  geriDonusTuru = 1 
+  geriDonusTuru = 1,
+  onAddOverride
 }) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -69,6 +71,10 @@ const PosKomisyonBelgeleriTablosu: React.FC<PosKomisyonBelgeleriTablosuProps> = 
   const baseRoute = `/ayarlar/sistem-ayarlari/PosCihazlari/${posCihazId}/komisyon-belgeleri`;
 
   const loadData = useCallback(async (mode: ViewMode = viewMode) => {
+    if (!posCihazId) {
+      setData([]);
+      return;
+    }
     setLoading(true);
     try {
       const durumParam = mode === 'active' ? 'aktif' : mode === 'archive' ? 'arsiv' : 'cop';
@@ -141,6 +147,10 @@ const PosKomisyonBelgeleriTablosu: React.FC<PosKomisyonBelgeleriTablosuProps> = 
   };
 
   const handleAddNew = useCallback((e?: React.MouseEvent) => {
+    if (onAddOverride) {
+      onAddOverride();
+      return;
+    }
     const targetUrl = `${baseRoute}/yeni?geriDonusTuru=${geriDonusTuru}`;
     if (e && e.shiftKey) {
       window.open(targetUrl, '_blank');
@@ -149,7 +159,7 @@ const PosKomisyonBelgeleriTablosu: React.FC<PosKomisyonBelgeleriTablosuProps> = 
         state: { returnTo: location.pathname }
       });
     }
-  }, [baseRoute, geriDonusTuru, navigate, location.pathname]);
+  }, [onAddOverride, baseRoute, geriDonusTuru, navigate, location.pathname]);
 
   const handleEdit = useCallback((row: any, e?: React.MouseEvent) => {
     const targetUrl = `${baseRoute}/duzenle/${row.id}`;
@@ -380,20 +390,27 @@ const PosKomisyonBelgeleriTablosu: React.FC<PosKomisyonBelgeleriTablosuProps> = 
   }, [viewMode, t]);
 
   return (
-    <div className="surface-card p-20 rounded-16 border-glass flex flex-col flex-1 min-h-0 gap-16">
+    <div className="surface-card p-20 rounded-16 border-glass flex flex-col flex-1 min-h-0 gap-16 relative">
       {/* Üst Başlık ve 3 Durumlu Yaşam Döngüsü (Segmented Button Group) */}
       <div className="flex items-center justify-between gap-16 flex-wrap">
-        <div>
-          <h3 className="m-0 text-16 font-600 text-primary">
-            {t('auto_komisyon_sozlesmeler_36f1', 'Komisyon Sözleşmeleri')}
-          </h3>
-          <p className="m-0 text-13 text-secondary mt-4">
+        <div className="flex-col gap-4">
+          <div className="flex items-center gap-8">
+            <Percent size={18} className="text-primary" />
+            <h3 className="m-0 text-16 font-600 text-primary">
+              {t('pos_komisyon_ve_oranlar', 'Komisyon ve Oranlar')}
+            </h3>
+            <span className="chip chip-neutral text-11">
+              {t('pos_kdv_dahil_etiket', 'Oranlar KDV Dahil')}
+            </span>
+          </div>
+          <p className="m-0 text-13 text-secondary">
             {t('pos_komisyon_aciklama', 'Bu POS cihazına ait geçmiş ve güncel komisyon anlaşmalarını buradan yönetebilirsiniz.')}
           </p>
         </div>
 
         {/* Segmented Filter: [Aktif] [Arşiv] [Çöp Kutusu] */}
-        <div className="view-mode-segmented-track">
+        {posCihazId && (
+          <div className="view-mode-segmented-track">
           <button
             type="button"
             className={`view-mode-segment-btn ${viewMode === 'active' ? 'active mode-active' : ''}`}
@@ -424,7 +441,8 @@ const PosKomisyonBelgeleriTablosu: React.FC<PosKomisyonBelgeleriTablosuProps> = 
             <Trash2 size={14} />
             <span className="segment-label">{t('auto_cop_kutusu', 'Çöp Kutusu')}</span>
           </button>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* BaseListPage Düzeninde DataTable */}
