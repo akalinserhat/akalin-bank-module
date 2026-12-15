@@ -8,7 +8,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
-import { Percent, Calendar, AlignLeft, Plus, Power, Trash2, CreditCard, Briefcase } from 'lucide-react';
+import { Percent, Calendar, AlignLeft, Plus, Power, Trash2, CreditCard, Briefcase, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import axios from 'axios';
 import { toast } from 'react-hot-toast';
@@ -37,6 +37,8 @@ export interface PosKomisyonSatir {
   debitKartKesintiOrani?: number | null;
   vadeGunu: number;
   ticariKartMi?: boolean;
+  kampanyaliMi?: boolean;
+  dusukKomisyonIndirimiUygula?: boolean;
 }
 
 export interface PosKomisyonFormData {
@@ -50,6 +52,20 @@ export interface PosKomisyonFormData {
   aciklama?: string;
   satirlar: PosKomisyonSatir[];
 }
+
+const parseExcelRateCell = (raw: string): number | null => {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '-') return null;
+  const cleaned = trimmed
+    .replace(/%/g, '')
+    .replace(/\*/g, '')
+    .replace(/\s+/g, '')
+    .replace(',', '.');
+  if (!cleaned) return null;
+  const num = Number(cleaned);
+  if (Number.isNaN(num) || !Number.isFinite(num)) return null;
+  return Number(num.toFixed(4));
+};
 
 const PosKomisyonBelgesiFormPage: React.FC = () => {
   const { t } = useTranslation();
@@ -253,6 +269,25 @@ const PosKomisyonBelgesiFormPage: React.FC = () => {
     [geriDonusTuru, varsayilanBlokeGunu, t]
   );
 
+  const handleToggleKampanyaliSatir = useCallback((isTicari: boolean, idx: number) => {
+    setFormData(prev => {
+      const groupRows = prev.satirlar.filter(s => Boolean(s.ticariKartMi) === isTicari);
+      const targetRow = groupRows[idx];
+      if (!targetRow || Number(targetRow.taksitSayisi) <= 0) return prev;
+
+      const nextKampanya = !targetRow.kampanyaliMi;
+      return {
+        ...prev,
+        satirlar: prev.satirlar.map(row =>
+          row === targetRow
+            ? { ...row, kampanyaliMi: nextKampanya }
+            : { ...row, kampanyaliMi: nextKampanya ? false : Boolean(row.kampanyaliMi) }
+        )
+      };
+    });
+    setIsDirty(true);
+  }, []);
+
   const handleRowFieldChange = useCallback(
     (isTicari: boolean, idx: number, field: keyof PosKomisyonSatir, value: any) => {
       updateGroupRows(isTicari, group => {
@@ -328,6 +363,87 @@ const PosKomisyonBelgesiFormPage: React.FC = () => {
       });
     },
     [updateGroupRows]
+  );
+
+  const handleGridPaste = useCallback(
+    (isTicari: boolean, e: React.ClipboardEvent<HTMLDivElement>) => {
+      const rawText = e.clipboardData?.getData('text/plain') || '';
+      if (!rawText || !rawText.includes('\t')) return;
+
+      const lines = rawText
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(Boolean);
+      if (lines.length === 0) return;
+
+      const rawCells = lines[0].split('\t');
+      if (rawCells.length < 2) return;
+
+      const parsedRates = rawCells.map(parseExcelRateCell);
+      const validCount = parsedRates.filter(v => v !== null).length;
+      if (validCount === 0) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      // Odaklı numeric input'un eski displayValue değerini blur sırasında geri yazmasını önle
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+
+      updateGroupRows(isTicari, group => {
+        const nextRows = group.map(r => ({ ...r }));
+        const defaultVade = geriDonusTuru === 2 ? varsayilanBlokeGunu : 1;
+
+        const upsertRow = (taksitNo: number, updater: (row: PosKomisyonSatir) => PosKomisyonSatir) => {
+          const existingIdx = nextRows.findIndex(r => Number(r.taksitSayisi) === taksitNo);
+          if (existingIdx >= 0) {
+            nextRows[existingIdx] = updater(nextRows[existingIdx]);
+          } else {
+            const baseRow: PosKomisyonSatir = {
+              taksitSayisi: taksitNo,
+              aciklama: taksitNo === 1 ? t('tek_cekim', 'Tek Çekim') : `${taksitNo} ${t('taksit', 'Taksit')}`,
+              bankaKesintiOrani: 0,
+              vadeGunu: defaultVade,
+              ticariKartMi: isTicari
+            };
+            nextRows.push(updater(baseRow));
+          }
+        };
+
+        const tekCekimOrani = parsedRates[0];
+        const digerBankaOrani = parsedRates.length > 1 ? parsedRates[1] : null;
+        const debitKartOrani = parsedRates.length > 2 ? parsedRates[2] : null;
+
+        if (tekCekimOrani !== null || digerBankaOrani !== null || debitKartOrani !== null) {
+          upsertRow(1, row => ({
+            ...row,
+            bankaKesintiOrani: tekCekimOrani !== null ? tekCekimOrani : row.bankaKesintiOrani,
+            digerBankaKesintiOrani: digerBankaOrani !== null ? digerBankaOrani : row.digerBankaKesintiOrani,
+            debitKartKesintiOrani: debitKartOrani !== null ? debitKartOrani : row.debitKartKesintiOrani
+          }));
+        }
+
+        for (let i = 3; i < parsedRates.length; i++) {
+          const rate = parsedRates[i];
+          if (rate === null) continue;
+          const taksitNo = i - 1;
+          upsertRow(taksitNo, row => ({
+            ...row,
+            bankaKesintiOrani: rate
+          }));
+        }
+
+        return nextRows.sort((a, b) => Number(a.taksitSayisi) - Number(b.taksitSayisi));
+      });
+
+      toast.success(
+        t('pos_oranlar_excelden_yapistirildi', "{{count}} adet oran Excel'den aktarıldı.", {
+          count: validCount
+        })
+      );
+    },
+    [updateGroupRows, geriDonusTuru, varsayilanBlokeGunu, t]
   );
 
   // Validasyon
@@ -423,13 +539,24 @@ const PosKomisyonBelgesiFormPage: React.FC = () => {
               : '';
           const isAuto = !row.aciklama || row.aciklama === autoLabel;
           return (
-            <input
-              type="text"
-              className="grid-input"
-              value={isAuto ? autoLabel : row.aciklama}
-              placeholder={autoLabel}
-              onChange={e => handleRowFieldChange(isTicari, idx, 'aciklama', e.target.value)}
-            />
+            <div className="flex items-center gap-2 w-full">
+              <input
+                type="text"
+                className="grid-input flex-1"
+                value={isAuto ? autoLabel : row.aciklama}
+                placeholder={autoLabel}
+                onChange={e => handleRowFieldChange(isTicari, idx, 'aciklama', e.target.value)}
+              />
+              {row.kampanyaliMi && (
+                <span
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-primary/15 text-primary shrink-0"
+                  title={t('pos_kampanyali_satir', 'Kampanyalı Satır')}
+                >
+                  <Sparkles size={12} />
+                  <span>{t('pos_kampanyali_rozet', 'Kampanya')}</span>
+                </span>
+              )}
+            </div>
           );
         }
       },
@@ -476,8 +603,12 @@ const PosKomisyonBelgesiFormPage: React.FC = () => {
     (isTicari: boolean) => {
       const rows = isTicari ? ticariSatirlar : bireyselSatirlar;
       return (
-        <SpreadsheetGrid
-          bordered={false}
+        <div
+          className="flex-1 flex flex-col min-h-0"
+          onPasteCapture={(e) => handleGridPaste(isTicari, e)}
+        >
+          <SpreadsheetGrid
+            bordered={false}
           columns={buildGridColumns(isTicari)}
           data={rows}
           onAddRow={() => handleAddRow(isTicari)}
@@ -552,16 +683,27 @@ const PosKomisyonBelgesiFormPage: React.FC = () => {
                 dividerAbove: false
               });
             }
+            if (Number(row.taksitSayisi) > 0) {
+              actions.push({
+                icon: <Sparkles size={16} />,
+                dividerAbove: Number(row.taksitSayisi) === 1,
+                label: row.kampanyaliMi
+                  ? t('pos_kampanyayi_kaldir', 'Kampanyayı Kaldır')
+                  : t('pos_kampanyali_satir', 'Kampanyalı Satır'),
+                onClick: () => handleToggleKampanyaliSatir(isTicari, idx)
+              });
+            }
             actions.push({
               icon: <Trash2 size={16} />,
               danger: true,
-              dividerAbove: Number(row.taksitSayisi) === 1,
+              dividerAbove: Number(row.taksitSayisi) > 0,
               label: t('satiri_sil', 'Satırı Sil'),
               onClick: () => handleRemoveRow(isTicari, idx)
             });
             return actions;
           }}
         />
+        </div>
       );
     },
     [
@@ -571,6 +713,8 @@ const PosKomisyonBelgesiFormPage: React.FC = () => {
       handleAddRow,
       handleRemoveRow,
       handleRowFieldChange,
+      handleToggleKampanyaliSatir,
+      handleGridPaste,
       t
     ]
   );

@@ -61,6 +61,9 @@ export interface PosCihazListeDto {
   blokeGunSayisi?: number | null;
   aktifCalismaKurali?: PosCihazCalismaKuraliDto | null;
   calismaKuraliSayisi: number;
+  aktifKomisyonBelgesiVarMi?: boolean;
+  aktifKomisyonBaslangicTarihi?: string | null;
+  aktifKomisyonBitisTarihi?: string | null;
   [key: string]: any;
 }
 

@@ -7,7 +7,7 @@
  */
 
 import React, { useState, useMemo, useCallback, useRef, useEffect } from 'react';
-import { CalendarClock, Edit2, Trash2, Lock, Layers, Archive, RotateCcw } from 'lucide-react';
+import { Edit2, Trash2, Lock, RotateCcw } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
 import {
@@ -50,6 +50,7 @@ export interface PosCalismaKurallariTablosuProps {
   onSoftDeleteRule: (index: number) => void;
   onRestoreRule: (index: number) => void;
   onHardDeleteRule: (index: number) => void;
+  viewMode?: ViewMode;
 }
 
 interface RuleTableRow extends PosCihazCalismaKuraliDto {
@@ -80,11 +81,13 @@ const PosCalismaKurallariTablosu: React.FC<PosCalismaKurallariTablosuProps> = ({
   onSoftDeleteRule,
   onRestoreRule,
   onHardDeleteRule,
+  viewMode: controlledViewMode,
 }) => {
   const { t } = useTranslation();
   const isToptanci = tahsilatHedefTuru === 2;
 
-  const [viewMode, setViewMode] = useState<ViewMode>('active');
+  const [internalViewMode] = useState<ViewMode>('active');
+  const viewMode = controlledViewMode ?? internalViewMode;
   const [hiddenRowIds, setHiddenRowIds] = useState<(string | number)[]>([]);
   const [pendingDeletion, setPendingDeletion] = useState<PendingDeletion | null>(null);
   const pendingDeletionRef = useRef<PendingDeletion | null>(null);
@@ -135,12 +138,15 @@ const PosCalismaKurallariTablosu: React.FC<PosCalismaKurallariTablosuProps> = ({
     };
   }, [commitPendingDeletion]);
 
-  const handleViewModeChange = (newMode: ViewMode) => {
-    if (pendingDeletionRef.current) {
-      commitPendingDeletion(pendingDeletionRef.current);
+  const prevViewModeRef = useRef(viewMode);
+  useEffect(() => {
+    if (prevViewModeRef.current !== viewMode) {
+      prevViewModeRef.current = viewMode;
+      if (pendingDeletionRef.current) {
+        commitPendingDeletion(pendingDeletionRef.current);
+      }
     }
-    setViewMode(newMode);
-  };
+  }, [viewMode, commitPendingDeletion]);
 
   const activeCount = useMemo(
     () => (rules || []).filter((r) => !r.silindiMi && !r.arsivlendiMi).length,
@@ -399,66 +405,15 @@ const PosCalismaKurallariTablosu: React.FC<PosCalismaKurallariTablosuProps> = ({
   }, [viewMode, t]);
 
   return (
-    <div className="surface-card p-20 rounded-16 border-glass flex flex-col flex-1 min-h-0 gap-16 relative">
-      {/* Üst Başlık ve 3 Durumlu Yaşam Döngüsü (Segmented Button Group) */}
-      <div className="flex items-center justify-between gap-16">
-        <div className="flex-col gap-4 flex-1 min-w-0">
-          <div className="flex items-center gap-8">
-            <CalendarClock size={18} className="text-primary shrink-0" />
-            <h3 className="m-0 text-16 font-600 text-primary">
-              {t('pos_calisma_kurallari_baslik', 'Çalışma ve Komisyon Kuralları')}
-            </h3>
-            <span className="chip chip-neutral text-11 shrink-0">
-              {t('pos_kdv_dahil_etiket', 'Oranlar KDV Dahil')}
-            </span>
-          </div>
-          <p className="m-0 text-13 text-secondary">
-            {t(
-              'pos_calisma_kurallari_kisa_aciklama',
-              'Geçerlilik tarihli çalışma ve KDV dahil komisyon kuralları.'
-            )}
-          </p>
+    <div className="flex flex-col flex-1 min-h-0 h-full relative">
+      {errors.calismaKurallari && (
+        <div className="px-20 pt-12">
+          <FieldError error={errors.calismaKurallari} />
         </div>
-
-        {/* Segmented Filter: [Aktif] [Arşiv] [Çöp Kutusu] */}
-        <div className="view-mode-segmented-track shrink-0">
-          <button
-            type="button"
-            className={`view-mode-segment-btn ${viewMode === 'active' ? 'active mode-active' : ''}`}
-            onClick={() => handleViewModeChange('active')}
-            title={t('auto_aktif_kayitlar', 'Aktif Kayıtlar')}
-            aria-label={t('auto_aktif_kayitlar', 'Aktif Kayıtlar')}
-          >
-            <Layers size={14} />
-            <span className="segment-label">{t('auto_aktif_18de', 'Aktif')}</span>
-          </button>
-          <button
-            type="button"
-            className={`view-mode-segment-btn ${viewMode === 'archive' ? 'active mode-archive' : ''}`}
-            onClick={() => handleViewModeChange('archive')}
-            title={t('auto_arsivdekileri_goster', 'Arşivdekileri Göster')}
-            aria-label={t('auto_arsivdekileri_goster', 'Arşivdekileri Göster')}
-          >
-            <Archive size={14} />
-            <span className="segment-label">{t('auto_arsiv', 'Arşiv')}</span>
-          </button>
-          <button
-            type="button"
-            className={`view-mode-segment-btn ${viewMode === 'trash' ? 'active mode-trash' : ''}`}
-            onClick={() => handleViewModeChange('trash')}
-            title={t('auto_cop_kutusu', 'Çöp Kutusu')}
-            aria-label={t('auto_cop_kutusu', 'Çöp Kutusu')}
-          >
-            <Trash2 size={14} />
-            <span className="segment-label">{t('auto_cop_kutusu', 'Çöp Kutusu')}</span>
-          </button>
-        </div>
-      </div>
-
-      <FieldError error={errors.calismaKurallari} />
+      )}
 
       {/* DataTable */}
-      <div className="table-container flex-1">
+      <div className="table-container flex-1 min-h-0 flex flex-col">
         <DataTable
           columns={columns}
           data={tableData}
@@ -474,7 +429,7 @@ const PosCalismaKurallariTablosu: React.FC<PosCalismaKurallariTablosuProps> = ({
       {/* Proje geneli yüzen ekleme butonu */}
       {viewMode === 'active' && (
         <EkleFloatCircleButton
-          position="fixed-bottom-right"
+          position="absolute-bottom-right"
           onClick={onAddRule}
           title={t('pos_yeni_donem_ekle', 'Yeni Geçerlilik Dönemi Ekle')}
         />

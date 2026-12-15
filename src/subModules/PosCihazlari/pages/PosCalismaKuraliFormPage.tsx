@@ -329,7 +329,7 @@ const PosCalismaKuraliFormPage: React.FC = () => {
     () => [
       {
         id: 'bilgiler',
-        label: t('pos_calisma_kurallari_tab', 'Çalışma ve Komisyon Kuralları'),
+        label: t('pos_calisma_kurallari_tab', 'Çalışma Kuralları'),
         icon: <CalendarClock size={18} />,
         content: ruleData ? (
           <div className="p-24 overflow-y-auto flex flex-col gap-20 flex-1">

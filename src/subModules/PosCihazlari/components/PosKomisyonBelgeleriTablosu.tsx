@@ -9,7 +9,7 @@
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import axios from 'axios';
-import { Edit2, Trash2, Layers, Archive, RotateCcw, Percent } from 'lucide-react';
+import { Edit2, Trash2, RotateCcw, Archive, Layers } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
 import { 
@@ -25,6 +25,7 @@ export interface PosKomisyonBelgeleriTablosuProps {
   posCihazId?: number;
   geriDonusTuru?: number;
   onAddOverride?: () => void;
+  viewMode?: ViewMode;
 }
 
 type ViewMode = 'active' | 'archive' | 'trash';
@@ -38,13 +39,15 @@ interface PendingDeletion {
 const PosKomisyonBelgeleriTablosu: React.FC<PosKomisyonBelgeleriTablosuProps> = ({ 
   posCihazId, 
   geriDonusTuru = 1,
-  onAddOverride
+  onAddOverride,
+  viewMode: controlledViewMode
 }) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [viewMode, setViewMode] = useState<ViewMode>('active');
+  const [internalViewMode] = useState<ViewMode>('active');
+  const viewMode = controlledViewMode ?? internalViewMode;
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -139,12 +142,15 @@ const PosKomisyonBelgeleriTablosu: React.FC<PosKomisyonBelgeleriTablosuProps> = 
   }, [commitPendingDeletion]);
 
   // Sekme değişimi: bekleyen silme varsa uygula ve modu değiştir
-  const handleViewModeChange = (newMode: ViewMode) => {
-    if (pendingDeletionRef.current) {
-      commitPendingDeletion(pendingDeletionRef.current);
+  const prevViewModeRef = useRef(viewMode);
+  useEffect(() => {
+    if (prevViewModeRef.current !== viewMode) {
+      prevViewModeRef.current = viewMode;
+      if (pendingDeletionRef.current) {
+        commitPendingDeletion(pendingDeletionRef.current);
+      }
     }
-    setViewMode(newMode);
-  };
+  }, [viewMode, commitPendingDeletion]);
 
   const handleAddNew = useCallback((e?: React.MouseEvent) => {
     if (onAddOverride) {
@@ -390,63 +396,9 @@ const PosKomisyonBelgeleriTablosu: React.FC<PosKomisyonBelgeleriTablosuProps> = 
   }, [viewMode, t]);
 
   return (
-    <div className="surface-card p-20 rounded-16 border-glass flex flex-col flex-1 min-h-0 gap-16 relative">
-      {/* Üst Başlık ve 3 Durumlu Yaşam Döngüsü (Segmented Button Group) */}
-      <div className="flex items-center justify-between gap-16 flex-wrap">
-        <div className="flex-col gap-4">
-          <div className="flex items-center gap-8">
-            <Percent size={18} className="text-primary" />
-            <h3 className="m-0 text-16 font-600 text-primary">
-              {t('pos_komisyon_ve_oranlar', 'Komisyon ve Oranlar')}
-            </h3>
-            <span className="chip chip-neutral text-11">
-              {t('pos_kdv_dahil_etiket', 'Oranlar KDV Dahil')}
-            </span>
-          </div>
-          <p className="m-0 text-13 text-secondary">
-            {t('pos_komisyon_aciklama', 'Bu POS cihazına ait geçmiş ve güncel komisyon anlaşmalarını buradan yönetebilirsiniz.')}
-          </p>
-        </div>
-
-        {/* Segmented Filter: [Aktif] [Arşiv] [Çöp Kutusu] */}
-        {posCihazId && (
-          <div className="view-mode-segmented-track">
-          <button
-            type="button"
-            className={`view-mode-segment-btn ${viewMode === 'active' ? 'active mode-active' : ''}`}
-            onClick={() => handleViewModeChange('active')}
-            title={t('auto_aktif_kayitlar', 'Aktif Kayıtlar')}
-            aria-label={t('auto_aktif_kayitlar', 'Aktif Kayıtlar')}
-          >
-            <Layers size={14} />
-            <span className="segment-label">{t('auto_aktif_18de', 'Aktif')}</span>
-          </button>
-          <button
-            type="button"
-            className={`view-mode-segment-btn ${viewMode === 'archive' ? 'active mode-archive' : ''}`}
-            onClick={() => handleViewModeChange('archive')}
-            title={t('auto_arsivdekileri_goster', 'Arşivdekileri Göster')}
-            aria-label={t('auto_arsivdekileri_goster', 'Arşivdekileri Göster')}
-          >
-            <Archive size={14} />
-            <span className="segment-label">{t('auto_arsiv', 'Arşiv')}</span>
-          </button>
-          <button
-            type="button"
-            className={`view-mode-segment-btn ${viewMode === 'trash' ? 'active mode-trash' : ''}`}
-            onClick={() => handleViewModeChange('trash')}
-            title={t('auto_cop_kutusu', 'Çöp Kutusu')}
-            aria-label={t('auto_cop_kutusu', 'Çöp Kutusu')}
-          >
-            <Trash2 size={14} />
-            <span className="segment-label">{t('auto_cop_kutusu', 'Çöp Kutusu')}</span>
-          </button>
-          </div>
-        )}
-      </div>
-
+    <div className="flex flex-col flex-1 min-h-0 h-full relative">
       {/* BaseListPage Düzeninde DataTable */}
-      <div className="table-container flex-1">
+      <div className="table-container flex-1 min-h-0 flex flex-col">
         <DataTable
           columns={columns}
           data={data}
@@ -463,7 +415,7 @@ const PosKomisyonBelgeleriTablosu: React.FC<PosKomisyonBelgeleriTablosuProps> = 
       {/* Sağ Alt Tarafta Dairesel Yüzen (Circular Float) Ekle Düğmesi */}
       {viewMode === 'active' && (
         <EkleFloatCircleButton
-          position="fixed-bottom-right"
+          position="absolute-bottom-right"
           onClick={handleAddNew}
           title={t('yeni_komisyon_belgesi_ekle', 'Yeni Komisyon Belgesi Ekle')}
         />

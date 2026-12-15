@@ -13,17 +13,25 @@ import {
   CreditCard,
   Edit2,
   Trash2,
-  Plus,
   RefreshCcw,
   Layers,
   Archive,
   RotateCcw,
   Landmark,
   Building2,
+  Sparkles
 } from 'lucide-react';
-import { BaseSystemPage, BaseButton, AlertDialog, BaseSystemCard, UndoDeleteBar } from '@akalin/ui';
+import {
+  BaseSystemPage,
+  AlertDialog,
+  BaseSystemCard,
+  UndoDeleteBar,
+  BaseSwitch,
+  PagePreferenceProvider
+} from '@akalin/ui';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-hot-toast';
+import axios from 'axios';
 import { posCihazlariService } from '../services/PosCihazlariService';
 import type { PosCihazListeDto, PosTahsilatHedefTuru } from '../dtos/PosCihazDtos';
 
@@ -45,7 +53,22 @@ interface PendingDeletion {
   timerId: any;
 }
 
-const PosCihazlari: React.FC<PosCihazlariProps> = ({
+interface PosKampanyaliSatir {
+  posCihazId: number;
+  posCihazAdi: string;
+  bankaAdi?: string | null;
+  belgeId: number;
+  satirId: number;
+  taksitSayisi: number;
+  bankaKesintiOrani: number;
+  aciklama: string;
+  ticariKartMi: boolean;
+  dusukKomisyonIndirimiUygula?: boolean;
+}
+
+const POS_PREF_CODE = 'ayarlar:pos-tanimlari';
+
+const PosCihazlariInner: React.FC<PosCihazlariProps> = ({
   showBackButton = true,
   backRoute = '/ayarlar/sistem-ayarlari',
   onBack,
@@ -66,6 +89,37 @@ const PosCihazlari: React.FC<PosCihazlariProps> = ({
   pendingDeletionRef.current = pendingDeletion;
   const [hiddenRowIds, setHiddenRowIds] = useState<(string | number)[]>([]);
 
+  // Kampanyalı Kart / Taksit / Oran (Backend tek otorite)
+  const [kampanyaliSatir, setKampanyaliSatir] = useState<PosKampanyaliSatir | null>(null);
+  const [isSavingIndirimAyar, setIsSavingIndirimAyar] = useState<boolean>(false);
+
+  const handleToggleDusukKomisyonIndirimi = useCallback(
+    async (checked: boolean) => {
+      if (!kampanyaliSatir) return;
+      const prevValue = Boolean(kampanyaliSatir.dusukKomisyonIndirimiUygula);
+      setKampanyaliSatir((prev) =>
+        prev ? { ...prev, dusukKomisyonIndirimiUygula: checked } : prev
+      );
+      setIsSavingIndirimAyar(true);
+      try {
+        await axios.put('/api/PosKomisyonBelgeleri/KampanyaliSatir/DusukKomisyonIndirimi', {
+          uygula: checked
+        });
+      } catch (err) {
+        console.error('Düşük komisyon indirimi ayarı güncellenemedi:', err);
+        setKampanyaliSatir((prev) =>
+          prev ? { ...prev, dusukKomisyonIndirimiUygula: prevValue } : prev
+        );
+        toast.error(
+          t('pos_dusuk_komisyon_indirim_hata', 'Düşük komisyon indirimi ayarı güncellenemedi.')
+        );
+      } finally {
+        setIsSavingIndirimAyar(false);
+      }
+    },
+    [kampanyaliSatir, t]
+  );
+
   const loadData = useCallback(
     async (mode: ViewMode = viewMode, target: TargetFilter = targetFilter) => {
       setLoading(true);
@@ -73,8 +127,12 @@ const PosCihazlari: React.FC<PosCihazlariProps> = ({
         const durumParam = mode === 'active' ? 'aktif' : mode === 'archive' ? 'arsiv' : 'cop';
         const hedefParam: PosTahsilatHedefTuru | undefined =
           target === 'banka' ? 1 : target === 'toptanci' ? 2 : undefined;
-        const data = await posCihazlariService.getAll(durumParam, hedefParam);
+        const [data, kampanyaRes] = await Promise.all([
+          posCihazlariService.getAll(durumParam, hedefParam),
+          axios.get('/api/PosKomisyonBelgeleri/KampanyaliSatir').catch(() => ({ data: { kampanya: null } }))
+        ]);
         setItems(data);
+        setKampanyaliSatir(kampanyaRes.data?.kampanya ?? null);
       } catch (err) {
         console.error('POS tanımları yüklenemedi:', err);
         toast.error(t('pos_cihazlari_yuklenemedi', 'POS tanımları yüklenirken hata oluştu.'));
@@ -278,115 +336,90 @@ const PosCihazlari: React.FC<PosCihazlariProps> = ({
     [t]
   );
 
-  const searchableFields = useMemo(
-    () => [
-      { id: 'Tumu', label: t('tumu', 'Tümü'), type: 'text', placeholder: t('ph_pos_cihazlarinda_ara', 'POS tanımlarında ara...') },
-      { id: 'Ad', label: t('pos_adi', 'POS Adı'), type: 'text' },
-      { id: 'Banka', label: t('banka_adi', 'Banka Adı'), type: 'text' },
-      { id: 'Tedarikci', label: t('pos_tedarikci_carisi', 'Toptancı Carisi'), type: 'text' },
-    ],
+  const [activeSearchType, setActiveSearchType] = useState<string>('Tumu');
+  const [selectedKanalTipleri, setSelectedKanalTipleri] = useState<number[]>([]);
+
+  const searchConfig = useMemo(
+    () => ({
+      fields: [
+        { id: 'Tumu', label: t('tumu', 'Tümü'), type: 'text', category: 'search' as const, placeholder: t('ph_pos_cihazlarinda_ara', 'POS tanımlarında ara...') },
+        { id: 'Ad', label: t('pos_adi', 'POS Adı'), type: 'text', category: 'search' as const },
+        { id: 'Banka', label: t('banka_adi', 'Banka Adı'), type: 'text', category: 'search' as const },
+        { id: 'Tedarikci', label: t('pos_tedarikci_carisi', 'Toptancı Carisi'), type: 'text', category: 'search' as const },
+        {
+          id: 'pos_kanal_tipi_filtre',
+          label: t('pos_tipi', 'POS Kanal Tipi'),
+          type: 'enum',
+          category: 'filter' as const,
+          iconName: 'CreditCard',
+          options: [
+            { id: 'tip_3', label: t('pos_kanal_yazar_kasa', 'Yazar Kasa POS') },
+            { id: 'tip_2', label: t('PosTipi_Sanal', 'Sanal POS') },
+            { id: 'tip_4', label: t('pos_kanal_ortak', 'Ortak POS') },
+          ],
+        },
+      ],
+      onFilterChange: ({ searchType, filterTypes }: { searchType: string; filterTypes: string[] }) => {
+        setActiveSearchType(searchType);
+        const tipSelections = filterTypes
+          .filter((id) => id.startsWith('tip_'))
+          .map((id) => Number(id.replace('tip_', '')))
+          .filter((n) => !Number.isNaN(n));
+        setSelectedKanalTipleri(tipSelections);
+      },
+    }),
     [t]
   );
 
-  const headerFilters = (
-    <div className="pos-header-filters">
-      <div className="view-mode-segmented-track" role="group" aria-label={t('pos_hedef_filtre', 'Hedef Filtresi')}>
-        <div
-          role="button"
-          tabIndex={0}
-          className={`view-mode-segment-btn ${targetFilter === 'all' ? 'active mode-active' : ''}`}
-          onClick={() => setTargetFilter('all')}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              setTargetFilter('all');
-            }
-          }}
-        >
-          <CreditCard size={14} />
-          <span className="segment-label">{t('tumu', 'Tümü')}</span>
-        </div>
-        <div
-          role="button"
-          tabIndex={0}
-          className={`view-mode-segment-btn ${targetFilter === 'banka' ? 'active mode-active' : ''}`}
-          onClick={() => setTargetFilter('banka')}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              setTargetFilter('banka');
-            }
-          }}
-        >
-          <Landmark size={14} />
-          <span className="segment-label">{t('pos_filtre_banka', 'Banka POS')}</span>
-        </div>
-        <div
-          role="button"
-          tabIndex={0}
-          className={`view-mode-segment-btn ${targetFilter === 'toptanci' ? 'active mode-active' : ''}`}
-          onClick={() => setTargetFilter('toptanci')}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              setTargetFilter('toptanci');
-            }
-          }}
-        >
-          <Building2 size={14} />
-          <span className="segment-label">{t('pos_filtre_toptanci', 'Toptancı POS')}</span>
-        </div>
+  const viewModeHeaderActions = (
+    <div className="view-mode-segmented-track" role="group" aria-label={t('auto_gorunum_modu', 'Görünüm Modu')}>
+      <div
+        role="button"
+        tabIndex={0}
+        className={`view-mode-segment-btn ${viewMode === 'active' ? 'active mode-active' : ''}`}
+        onClick={() => handleViewModeChange('active')}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            handleViewModeChange('active');
+          }
+        }}
+        title={t('auto_aktif_kayitlar', 'Aktif Kayıtlar')}
+      >
+        <Layers size={14} />
+        <span className="segment-label">{t('auto_aktif_18de', 'Aktif')}</span>
       </div>
-
-      <div className="view-mode-segmented-track" role="group" aria-label={t('auto_gorunum_modu', 'Görünüm Modu')}>
-        <div
-          role="button"
-          tabIndex={0}
-          className={`view-mode-segment-btn ${viewMode === 'active' ? 'active mode-active' : ''}`}
-          onClick={() => handleViewModeChange('active')}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              handleViewModeChange('active');
-            }
-          }}
-          title={t('auto_aktif_kayitlar', 'Aktif Kayıtlar')}
-        >
-          <Layers size={14} />
-          <span className="segment-label">{t('auto_aktif_18de', 'Aktif')}</span>
-        </div>
-        <div
-          role="button"
-          tabIndex={0}
-          className={`view-mode-segment-btn ${viewMode === 'archive' ? 'active mode-archive' : ''}`}
-          onClick={() => handleViewModeChange('archive')}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              handleViewModeChange('archive');
-            }
-          }}
-          title={t('auto_arsivdekileri_goster', 'Arşivdekileri Göster')}
-        >
-          <Archive size={14} />
-          <span className="segment-label">{t('auto_arsiv', 'Arşiv')}</span>
-        </div>
-        <div
-          role="button"
-          tabIndex={0}
-          className={`view-mode-segment-btn ${viewMode === 'trash' ? 'active mode-trash' : ''}`}
-          onClick={() => handleViewModeChange('trash')}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              handleViewModeChange('trash');
-            }
-          }}
-          title={t('auto_cop_kutusu', 'Çöp Kutusu')}
-        >
-          <Trash2 size={14} />
-          <span className="segment-label">{t('auto_cop_kutusu', 'Çöp Kutusu')}</span>
-        </div>
+      <div
+        role="button"
+        tabIndex={0}
+        className={`view-mode-segment-btn ${viewMode === 'archive' ? 'active mode-archive' : ''}`}
+        onClick={() => handleViewModeChange('archive')}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            handleViewModeChange('archive');
+          }
+        }}
+        title={t('auto_arsivdekileri_goster', 'Arşivdekileri Göster')}
+      >
+        <Archive size={14} />
+        <span className="segment-label">{t('auto_arsiv', 'Arşiv')}</span>
+      </div>
+      <div
+        role="button"
+        tabIndex={0}
+        className={`view-mode-segment-btn ${viewMode === 'trash' ? 'active mode-trash' : ''}`}
+        onClick={() => handleViewModeChange('trash')}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            handleViewModeChange('trash');
+          }
+        }}
+        title={t('auto_cop_kutusu', 'Çöp Kutusu')}
+      >
+        <Trash2 size={14} />
+        <span className="segment-label">{t('auto_cop_kutusu', 'Çöp Kutusu')}</span>
       </div>
     </div>
   );
@@ -411,6 +444,79 @@ const PosCihazlari: React.FC<PosCihazlariProps> = ({
     return t('pos_yok_aciklama', 'Tahsilat işlemlerinizi yönetebilmek için yeni bir banka veya toptancı POS tanımı ekleyebilirsiniz.');
   };
 
+  const getOranGecerlilikInfo = (item: PosCihazListeDto) => {
+    if (!item.aktifKomisyonBelgesiVarMi) {
+      return {
+        text: t('pos_oran_tanimlanmamis', 'Oran tanımlanmamış'),
+        valueClassName: 'text-danger font-medium',
+        badgeText: t('pos_oran_yok', 'Oran Yok'),
+        badgeVariant: 'badge-danger',
+      };
+    }
+
+    if (!item.aktifKomisyonBitisTarihi) {
+      return {
+        text: t('suresiz', 'Süresiz'),
+        valueClassName: 'text-success font-medium',
+        badgeText: null as string | null,
+        badgeVariant: '',
+      };
+    }
+
+    const datePart = String(item.aktifKomisyonBitisTarihi).split('T')[0];
+    const [year, month, day] = datePart.split('-').map(Number);
+    if (!year || !month || !day) {
+      return {
+        text: '-',
+        valueClassName: '',
+        badgeText: null as string | null,
+        badgeVariant: '',
+      };
+    }
+
+    const endDate = new Date(year, month - 1, day);
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const diffDays = Math.round((endDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+    const formattedDate = endDate.toLocaleDateString('tr-TR');
+
+    if (diffDays < 0) {
+      const gecenGun = Math.abs(diffDays);
+      return {
+        text: `${formattedDate} • ${t('pos_oran_suresi_doldu_gun', 'Süresi doldu ({{gun}} gün geçti)', { gun: gecenGun })}`,
+        valueClassName: 'text-danger font-semibold',
+        badgeText: t('pos_oran_suresi_doldu', 'Oran Süresi Doldu'),
+        badgeVariant: 'badge-danger',
+      };
+    }
+
+    if (diffDays === 0) {
+      return {
+        text: `${formattedDate} • ${t('pos_oran_bugun_son_gun', 'Bugün son gün')}`,
+        valueClassName: 'text-warning font-semibold',
+        badgeText: t('pos_oran_bugun_son_gun', 'Bugün son gün'),
+        badgeVariant: 'badge-warning',
+      };
+    }
+
+    const kalanText = t('pos_oran_kalan_gun', '{{gun}} gün kaldı', { gun: diffDays });
+    if (diffDays <= 7) {
+      return {
+        text: `${formattedDate} • ${kalanText}`,
+        valueClassName: 'text-warning font-semibold',
+        badgeText: kalanText,
+        badgeVariant: 'badge-warning',
+      };
+    }
+
+    return {
+      text: `${formattedDate} • ${kalanText}`,
+      valueClassName: 'text-success font-medium',
+      badgeText: kalanText,
+      badgeVariant: 'badge-success',
+    };
+  };
+
   return (
     <BaseSystemPage
       title={t('PosTanimlari_baslik', 'POS Tanımları')}
@@ -422,58 +528,130 @@ const PosCihazlari: React.FC<PosCihazlariProps> = ({
       onBack={onBack}
       headerSync={headerSync}
       searchPlaceholder={t('ph_pos_cihazlarinda_ara', 'POS tanımlarında ara...')}
-      searchableFields={searchableFields}
+      searchConfig={searchConfig}
       onAdd={viewMode !== 'trash' ? onAdd : undefined}
       hideAddButton={viewMode === 'trash'}
       addButtonTitle={t('yeni_pos_ekle', 'Yeni POS Ekle')}
-      customHeaderActions={headerFilters}
+      customHeaderActions={viewModeHeaderActions}
     >
       {({ filterItems, searchTerm, isSearching }) => {
-        const filteredData = filterItems(items, (item) => [
-          item.ad,
-          item.bankaAdi,
-          item.hesapAdi,
-          item.tedarikciCariUnvani,
-          getPosTypeName(item.tip),
-          getRuleSummaryText(item),
-        ]);
+        const filteredData = filterItems(items, (item) => {
+          if (activeSearchType === 'Ad') return [item.ad];
+          if (activeSearchType === 'Banka') return [item.bankaAdi, item.hesapAdi];
+          if (activeSearchType === 'Tedarikci') return [item.tedarikciCariUnvani];
+          return [
+            item.ad,
+            item.bankaAdi,
+            item.hesapAdi,
+            item.tedarikciCariUnvani,
+            getPosTypeName(item.tip),
+            getRuleSummaryText(item),
+          ];
+        });
 
-        const visibleData = filteredData.filter((item) => !hiddenRowIds.includes(item.id));
+        const visibleData = filteredData.filter(
+          (item) =>
+            !hiddenRowIds.includes(item.id) &&
+            (selectedKanalTipleri.length === 0 || selectedKanalTipleri.includes(Number(item.tip)))
+        );
 
         return (
           <div className="relative fade-in flex-1 flex flex-col min-h-0">
+            {!loading && visibleData.length > 0 && viewMode === 'active' && (
+              <div className="pos-page-highlights-wrap">
+                {!kampanyaliSatir ? (
+                  <div className="pos-highlight-banner is-empty">
+                    <div className="pos-highlight-empty-text">
+                      <span className="pos-highlight-tonal-icon" aria-hidden="true">
+                        <Sparkles size={18} />
+                      </span>
+                      <div className="pos-highlight-text-stack">
+                        <span className="pos-highlight-overline">
+                          {t('pos_highlight_card_heading', 'Kampanya Kartı')}
+                        </span>
+                        <span className="pos-highlight-title-muted">
+                          {t(
+                            'pos_highlight_empty_prompt_komisyon',
+                            'Kampanyalı Kart Bulunmuyor'
+                          )}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="pos-page-highlights-grid">
+                    <div className="pos-highlight-banner is-selected">
+                      <div className="pos-highlight-content">
+                        <div className="pos-highlight-left-group">
+                          <span className="pos-highlight-tonal-icon is-active" aria-hidden="true">
+                            <Sparkles size={18} />
+                          </span>
+                          <div className="pos-highlight-text-stack">
+                            <span className="pos-highlight-overline">
+                              {t('pos_highlight_card_heading', 'Kampanya Kartı')}
+                              {kampanyaliSatir.bankaAdi ? ` · ${kampanyaliSatir.bankaAdi}` : ''}
+                            </span>
+                            <strong className="pos-highlight-card-title">
+                              {kampanyaliSatir.posCihazAdi}
+                              {kampanyaliSatir.aciklama ? ` — ${kampanyaliSatir.aciklama}` : ''}
+                            </strong>
+                          </div>
+                        </div>
+                        <span className="pos-highlight-metrics">
+                          <span className="pos-highlight-pill">
+                            %{Number(kampanyaliSatir.bankaKesintiOrani || 0).toLocaleString('tr-TR', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </span>
+                          <span className="pos-highlight-pill is-tonal">
+                            {kampanyaliSatir.taksitSayisi <= 1
+                              ? t('pos_tek_cekim', 'Tek Çekim')
+                              : t('pos_taksit_sayisi', '{{count}} Taksit', {
+                                  count: kampanyaliSatir.taksitSayisi,
+                                })}
+                          </span>
+                        </span>
+                      </div>
+                      <div className="pos-highlight-setting-row">
+                        <BaseSwitch
+                          id="posDusukKomisyonIndirimiSwitch"
+                          label={t('pos_dusuk_komisyon_indirimi_uygula', 'Düşük Komisyon İndirimi Uygula')}
+                          checked={Boolean(kampanyaliSatir.dusukKomisyonIndirimiUygula)}
+                          disabled={isSavingIndirimAyar}
+                          onChange={(e) => handleToggleDusukKomisyonIndirimi(e.target.checked)}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {loading ? (
               <div className="glass-card loading-state flex flex-col items-center justify-center p-40">
                 <RefreshCcw size={32} className="spinning loading-icon mb-12 text-secondary" />
                 <p className="text-secondary m-0">{t('auto_yukleniyor_4deb', 'Yükleniyor...')}</p>
               </div>
             ) : visibleData.length === 0 ? (
-              <div className="surface-card p-40 text-center flex flex-col items-center justify-center rounded-16 my-16">
-                <div className="icon-box-large mb-16 bg-surface-variant">
+              <div className="flex-1 flex flex-col items-center justify-center text-center p-40">
+                <div className="icon-box-large mb-16">
                   {viewMode === 'trash' ? (
-                    <Trash2 size={36} className="text-secondary" />
+                    <Trash2 size={28} />
                   ) : viewMode === 'archive' ? (
-                    <Archive size={36} className="text-secondary" />
+                    <Archive size={28} />
                   ) : (
-                    <CreditCard size={36} className="text-secondary" />
+                    <CreditCard size={28} />
                   )}
                 </div>
                 <h3 className="m-0 text-16 font-semibold text-primary mb-6">{getEmptyStateTitle(isSearching)}</h3>
-                <p className="text-13 text-secondary max-w-400 mb-16">{getEmptyStateDesc(isSearching, searchTerm)}</p>
-                {!isSearching && viewMode === 'active' && (
-                  <BaseButton
-                    type="button"
-                    variant="primary"
-                    icon={<Plus size={16} />}
-                    text={t('yeni_pos_ekle', 'Yeni POS Ekle')}
-                    onClick={onAdd}
-                  />
-                )}
+                <p className="text-13 text-secondary max-w-400 m-0">{getEmptyStateDesc(isSearching, searchTerm)}</p>
               </div>
             ) : (
               <div className="grid-auto-320 gap-20 p-24 overflow-y-auto">
                 {visibleData.map((item) => {
                   const isToptanci = item.tahsilatHedefTuru === 2;
+                  const oranInfo = getOranGecerlilikInfo(item);
                   const cardActions = [];
 
                   if (viewMode === 'trash') {
@@ -566,6 +744,11 @@ const PosCihazlari: React.FC<PosCihazlariProps> = ({
                           label: t('pos_calisma_kurali_ozet', 'Çalışma Kuralı'),
                           value: getRuleSummaryText(item),
                         },
+                        {
+                          label: t('pos_oran_gecerlilik', 'Oran Geçerliliği'),
+                          value: oranInfo.text,
+                          valueClassName: oranInfo.valueClassName,
+                        },
                       ]
                     : [
                         {
@@ -579,6 +762,11 @@ const PosCihazlari: React.FC<PosCihazlariProps> = ({
                         {
                           label: t('pos_calisma_kurali_ozet', 'Çalışma Kuralı'),
                           value: getRuleSummaryText(item),
+                        },
+                        {
+                          label: t('pos_oran_gecerlilik', 'Oran Geçerliliği'),
+                          value: oranInfo.text,
+                          valueClassName: oranInfo.valueClassName,
                         },
                       ];
 
@@ -642,5 +830,11 @@ const PosCihazlari: React.FC<PosCihazlariProps> = ({
     </BaseSystemPage>
   );
 };
+
+const PosCihazlari: React.FC<PosCihazlariProps> = (props) => (
+  <PagePreferenceProvider sayfaKodu={POS_PREF_CODE}>
+    <PosCihazlariInner {...props} />
+  </PagePreferenceProvider>
+);
 
 export default PosCihazlari;

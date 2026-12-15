@@ -17,6 +17,9 @@ import {
   RefreshCcw,
   CalendarClock,
   Info,
+  Layers,
+  Archive,
+  Trash2,
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
@@ -174,6 +177,8 @@ const PosCihazForm: React.FC<PosCihazFormProps> = ({
   });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [kurallarViewMode, setKurallarViewMode] = useState<'active' | 'archive' | 'trash'>('active');
+  const [oranlarViewMode, setOranlarViewMode] = useState<'active' | 'archive' | 'trash'>('active');
   const [activeTab, setActiveTab] = useState<string | number>(() => {
     const stateTab = (location.state as any)?.activeTab;
     if (stateTab) return stateTab;
@@ -716,24 +721,6 @@ const PosCihazForm: React.FC<PosCihazFormProps> = ({
                   <FieldError error={errors.tip} />
                 </div>
 
-                <div className="form-group">
-                  <label className="form-label required">{t('auto_pos_tanimi_adi_ca46', 'POS Tanımı Adı')}</label>
-                  <BasitInput
-                    id="pos-ad-input"
-                    type="text"
-                    error={!!errors.ad}
-                    value={formData.ad || ''}
-                    onChange={(e: any) => handleChange('ad', e.target.value)}
-                    onBlur={() => handleFieldBlur('ad')}
-                    placeholder={
-                      Number(formData.tip) === 4
-                        ? t('pos_ad_toptanci_placeholder', 'Örn: ABC Toptancı Sanal POS')
-                        : t('pos_ad_placeholder', 'Örn: Garanti Sanal POS')
-                    }
-                  />
-                  <FieldError error={errors.ad} />
-                </div>
-
                 {Number(formData.tip) !== 4 ? (
                   <>
                     <div className="form-group">
@@ -819,6 +806,24 @@ const PosCihazForm: React.FC<PosCihazFormProps> = ({
                 )}
 
                 <div className="form-group">
+                  <label className="form-label required">{t('auto_pos_tanimi_adi_ca46', 'POS Tanımı Adı')}</label>
+                  <BasitInput
+                    id="pos-ad-input"
+                    type="text"
+                    error={!!errors.ad}
+                    value={formData.ad || ''}
+                    onChange={(e: any) => handleChange('ad', e.target.value)}
+                    onBlur={() => handleFieldBlur('ad')}
+                    placeholder={
+                      Number(formData.tip) === 4
+                        ? t('pos_ad_toptanci_placeholder', 'Örn: ABC Toptancı Sanal POS')
+                        : t('pos_ad_placeholder', 'Örn: Garanti Sanal POS')
+                    }
+                  />
+                  <FieldError error={errors.ad} />
+                </div>
+
+                <div className="form-group">
                   <label className="form-label required">{t('para_birimi', 'Para Birimi')}</label>
                   <ParaBirimiSecici
                     id="pos-para-birimi-secici"
@@ -836,7 +841,7 @@ const PosCihazForm: React.FC<PosCihazFormProps> = ({
       },
       {
         id: 'kurallar',
-        label: t('pos_calisma_kurallari_tab', 'Çalışma ve Komisyon Kuralları'),
+        label: t('pos_calisma_kurallari_tab', 'Çalışma Kuralları'),
         icon: <CalendarClock size={18} />,
         content: (
           <PosCalismaKurallariTablosu
@@ -854,18 +859,20 @@ const PosCihazForm: React.FC<PosCihazFormProps> = ({
             onSoftDeleteRule={handleSoftDeleteRule}
             onRestoreRule={handleRestoreRule}
             onHardDeleteRule={handleHardDeleteRule}
+            viewMode={kurallarViewMode}
           />
         ),
       },
       {
         id: 'oranlar',
-        label: t('pos_komisyon_ve_oranlar', 'Komisyon ve Oranlar'),
+        label: t('pos_komisyon_ve_oranlar', 'Oranlar'),
         icon: <Percent size={18} />,
         content: (
           <PosKomisyonBelgeleriTablosu
             posCihazId={effectiveId ? Number(effectiveId) : undefined}
             geriDonusTuru={activeRule?.geriDonusTuru || formData.geriDonusTuru || 1}
             onAddOverride={!effectiveId ? handleSaveAndAddKomisyon : undefined}
+            viewMode={oranlarViewMode}
           />
         ),
       },
@@ -977,7 +984,53 @@ const PosCihazForm: React.FC<PosCihazFormProps> = ({
     handleSoftDeleteRule,
     handleRestoreRule,
     handleHardDeleteRule,
+    kurallarViewMode,
+    oranlarViewMode,
   ]);
+
+  const tabRightContent = useMemo(() => {
+    const isKurallarTab = activeTab === 'kurallar';
+    const isOranlarTab = activeTab === 'oranlar' && Boolean(effectiveId);
+    if (!isKurallarTab && !isOranlarTab) return undefined;
+
+    const currentMode = isKurallarTab ? kurallarViewMode : oranlarViewMode;
+    const setMode = isKurallarTab ? setKurallarViewMode : setOranlarViewMode;
+
+    return (
+      <div className="view-mode-segmented-track shrink-0">
+        <button
+          type="button"
+          className={`view-mode-segment-btn ${currentMode === 'active' ? 'active mode-active' : ''}`}
+          onClick={() => setMode('active')}
+          title={t('auto_aktif_kayitlar', 'Aktif Kayıtlar')}
+          aria-label={t('auto_aktif_kayitlar', 'Aktif Kayıtlar')}
+        >
+          <Layers size={14} />
+          <span className="segment-label">{t('auto_aktif_18de', 'Aktif')}</span>
+        </button>
+        <button
+          type="button"
+          className={`view-mode-segment-btn ${currentMode === 'archive' ? 'active mode-archive' : ''}`}
+          onClick={() => setMode('archive')}
+          title={t('auto_arsivdekileri_goster', 'Arşivdekileri Göster')}
+          aria-label={t('auto_arsivdekileri_goster', 'Arşivdekileri Göster')}
+        >
+          <Archive size={14} />
+          <span className="segment-label">{t('auto_arsiv', 'Arşiv')}</span>
+        </button>
+        <button
+          type="button"
+          className={`view-mode-segment-btn ${currentMode === 'trash' ? 'active mode-trash' : ''}`}
+          onClick={() => setMode('trash')}
+          title={t('auto_cop_kutusu', 'Çöp Kutusu')}
+          aria-label={t('auto_cop_kutusu', 'Çöp Kutusu')}
+        >
+          <Trash2 size={14} />
+          <span className="segment-label">{t('auto_cop_kutusu', 'Çöp Kutusu')}</span>
+        </button>
+      </div>
+    );
+  }, [activeTab, effectiveId, kurallarViewMode, oranlarViewMode, t]);
 
   if (loading) {
     return (
@@ -1008,6 +1061,7 @@ const PosCihazForm: React.FC<PosCihazFormProps> = ({
         tabs={tabs}
         activeTabId={activeTab}
         onTabChange={setActiveTab}
+        tabRightContent={tabRightContent}
         extraDropdownActions={extraDropdownActions}
       />
 
